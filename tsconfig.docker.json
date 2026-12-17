@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.build.json",
+  "watchOptions": {
+    "watchFile": "fixedPollingInterval",
+    "watchDirectory": "fixedPollingInterval",
+    "excludeDirectories": ["**/node_modules", "src/generated"]
+  }
+}

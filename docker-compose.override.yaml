@@ -1,0 +1,9 @@
+services:
+  nestjs-app:
+    init: true
+    stop_grace_period: 10s
+    command: ["./node_modules/.bin/nest", "start", "--watch", "--path", "tsconfig.docker.json"]
+    volumes:
+      - ./tsconfig.docker.json:/nestjs-app/tsconfig.docker.json:ro
+      - ./src:/nestjs-app/src:ro
+      - /nestjs-app/src/generated
