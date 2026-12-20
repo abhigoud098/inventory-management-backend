@@ -1,5 +1,6 @@
+import { IsValidPassword } from '../../common/validators/password.validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsStrongPassword } from 'class-validator';
+import { IsString } from 'class-validator';
 
 export class ChangePasswordRequestDto {
   @ApiProperty()
@@ -7,6 +8,6 @@ export class ChangePasswordRequestDto {
   oldPassword: string;
 
   @ApiProperty()
-  @IsStrongPassword()
+  @IsValidPassword()
   newPassword: string;
 }

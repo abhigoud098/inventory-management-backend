@@ -1,6 +1,9 @@
-(BigInt.prototype as any).toJSON = function () {
-  return this.toString();
-};
+import type { NextFunction, Request, Response } from 'express';
+Object.assign(BigInt.prototype, {
+  toJSON(this: bigint) {
+    return this.toString();
+  },
+});
 
 import cluster from 'node:cluster';
 import path from 'node:path';
@@ -9,7 +12,7 @@ import compression from 'compression';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ConfigService, ConfigType } from '@nestjs/config';
 import { ValidationPipe } from '@nestjs/common';
-import { HttpAdapterHost, NestFactory } from '@nestjs/core';
+import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import {
@@ -20,7 +23,14 @@ import {
 } from '@Common';
 import { appConfigFactory } from '@Config';
 import { AppModule } from './app.module';
-import { AllExceptionsFilter } from './all-exceptions.filter';
+import { shopCookies } from './shop/session.service';
+import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import {
+  documentResponses,
+  responseModels,
+} from './common/swagger/response-schema';
+import { validationException } from './common/app.exception';
 import { MetricsService } from './metrics';
 
 const logger = new LoggerService();
@@ -37,6 +47,11 @@ async function bootstrap() {
   );
 
   if (utilsService.isMaster() || cluster.isWorker) {
+    app.disable('etag');
+    app.use((_req: Request, res: Response, next: NextFunction) => {
+      res.setHeader('Cache-Control', 'no-store');
+      next();
+    });
     app.useBodyParser('json', { limit: appConfig.httpPayloadMaxSize });
     app.useBodyParser('urlencoded', {
       limit: appConfig.httpPayloadMaxSize,
@@ -46,13 +61,15 @@ async function bootstrap() {
     app.useGlobalPipes(
       new ValidationPipe({
         whitelist: true,
+        exceptionFactory: validationException,
         transform: true,
         forbidUnknownValues: true,
         stopAtFirstError: true,
         transformOptions: { enableImplicitConversion: true },
       }),
     );
-    app.useGlobalFilters(new AllExceptionsFilter(app.get(HttpAdapterHost)));
+    app.useGlobalFilters(new HttpExceptionFilter());
+    app.useGlobalInterceptors(new ResponseInterceptor());
 
     const origins = appConfig.domain
       ? [
@@ -91,8 +108,15 @@ async function bootstrap() {
         .setTitle(appConfig.name || '')
         .addServer(appConfig.serverUrl || '')
         .addBearerAuth()
+        .addCookieAuth(shopCookies.session, undefined, 'shop')
+        .addCookieAuth(shopCookies.access, undefined, 'shopAccess')
+        .addCookieAuth(shopCookies.refresh, undefined, 'shopRefresh')
         .build();
-      const document = SwaggerModule.createDocument(app, docConfig);
+      const document = SwaggerModule.createDocument(app, docConfig, {
+        autoTagControllers: false,
+        extraModels: responseModels,
+      });
+      documentResponses(document);
       SwaggerModule.setup('api-spec', app, document, {
         customSiteTitle: `${appConfig.name || ''} OpenAPI Specification`.trim(),
         swaggerOptions: {

@@ -1,17 +1,16 @@
+import { IsValidEmail } from '../../common/validators/email.validator';
+import { IsValidPhone } from '../../common/validators/phone.validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsOptional, IsPhoneNumber } from 'class-validator';
+import { IsOptional } from 'class-validator';
 
 export class ForgotPasswordRequestDto {
   @ApiPropertyOptional()
   @IsOptional()
-  @IsPhoneNumber(undefined, {
-    message:
-      'The mobile number you entered is invalid, please provide a valid mobile number',
-  })
+  @IsValidPhone()
   mobile?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsEmail()
+  @IsValidEmail()
   email?: string;
 }

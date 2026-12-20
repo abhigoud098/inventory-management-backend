@@ -9,14 +9,13 @@ import {
   Body,
   BadRequestException,
   UnprocessableEntityException,
-  Get,
-  Redirect,
 } from '@nestjs/common';
 import { CookieOptions, Request, Response } from 'express';
 import {
+  ApiAcceptedResponse,
+  ApiCreatedResponse,
   ApiBearerAuth,
   ApiBody,
-  ApiExcludeEndpoint,
   ApiTags,
 } from '@nestjs/swagger';
 import { ConfigType } from '@nestjs/config';
@@ -29,12 +28,8 @@ import {
   ValidatedUser,
 } from '@Common';
 import { appConfigFactory, authConfigFactory } from '@Config';
-import {
-  AuthService,
-  InvalidVerifyCodeResponse,
-  ValidAuthResponse,
-} from './auth.service';
-import { GoogleOAuthGuard, LocalAuthGuard } from './guards';
+import { AuthService } from './auth.service';
+import { LocalAuthGuard } from './guards';
 import {
   ForgotPasswordRequestDto,
   RegisterUserRequestDto,
@@ -135,37 +130,28 @@ export class AuthController extends BaseController {
     return response;
   }
 
+  @ApiAcceptedResponse({
+    description:
+      'Verification pending. Repeat the request with emailVerificationCode.',
+  })
+  @ApiCreatedResponse({ description: 'OTP verified and account created.' })
   @Post('register')
   async register(
     @Res({ passthrough: true }) res: Response,
     @Body() data: RegisterUserRequestDto,
   ) {
-    const response = await this.authService.registerUser({
-      firstname: data.firstname,
-      lastname: data.lastname,
-      email: data.email,
-      password: data.password,
-      dialCode: data.dialCode,
-      mobile: data.mobile,
-      country: data.country,
-      emailVerificationCode: data.emailVerificationCode,
-      mobileVerificationCode: data.mobileVerificationCode,
-    });
-
-    if (
-      (response as InvalidVerifyCodeResponse).email ||
-      (response as InvalidVerifyCodeResponse).mobile
-    ) {
-      throw new UnprocessableEntityException({
-        statusCode: 422,
-        message: 'Invalid verification code',
-        meta: response as InvalidVerifyCodeResponse,
-      });
+    const response = await this.authService.registerUser(data);
+    if ('verificationRequired' in response) {
+      res.status(202);
+      return response;
+    }
+    if ('email' in response) {
+      throw new UnprocessableEntityException('Invalid verification code');
     }
 
-    const { accessToken, expiresIn, type } = response as ValidAuthResponse;
+    const { accessToken, expiresIn, type } = response;
     this.setAuthCookie(res, accessToken, type, expiresIn);
-    return { accessToken, expiresIn, type };
+    return { expiresIn, type };
   }
 
   @ApiBody({ type: () => LoginRequestDto })
@@ -181,29 +167,7 @@ export class AuthController extends BaseController {
       req.user.type,
     );
     this.setAuthCookie(res, accessToken, type, expiresIn);
-    return { accessToken, expiresIn, type };
-  }
-
-  @UseGuards(GoogleOAuthGuard)
-  @Get('google')
-  googleOAuth() {}
-
-  @ApiExcludeEndpoint()
-  @UseGuards(GoogleOAuthGuard)
-  @Get('google/callback')
-  @Redirect()
-  async googleWebOAuthCallback(
-    @Req() req: Request & { user: ValidatedUser },
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const { accessToken, expiresIn, type } = await this.authService.login(
-      req.user.id,
-      req.user.type,
-    );
-    this.setAuthCookie(res, accessToken, type, expiresIn);
-    return {
-      url: this.appConfig.appWebUrl as string,
-    };
+    return { expiresIn, type };
   }
 
   @ApiBearerAuth()
@@ -215,7 +179,7 @@ export class AuthController extends BaseController {
   ) {
     const ctx = this.getContext(req);
     this.removeCookie(res, this.getAuthCookie(ctx.user.type));
-    return { status: 'success' };
+    return;
   }
 
   @Post('forgot-password')
@@ -235,6 +199,6 @@ export class AuthController extends BaseController {
       data.mobile,
       data.email,
     );
-    return { status: 'success' };
+    return;
   }
 }

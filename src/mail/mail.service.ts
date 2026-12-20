@@ -1,3 +1,4 @@
+import type { Resend } from 'resend';
 import path from 'node:path';
 import pug from 'pug';
 import nodemailer from 'nodemailer';
@@ -25,6 +26,11 @@ export type SendMessagePayload = {
 @Injectable()
 export class MailService {
   transporter;
+  private resend?: Resend;
+
+  get hasResend(): boolean {
+    return !!this.config.resendApiKey;
+  }
 
   constructor(
     @Inject(mailConfigFactory.KEY)
@@ -77,6 +83,23 @@ export class MailService {
   }
 
   async send(mailPayload: SendMessagePayload): Promise<void> {
+    if (
+      this.config.resendApiKey &&
+      typeof mailPayload.mailBodyOrTemplate !== 'string'
+    ) {
+      if (!this.resend) {
+        const { Resend } = await import('resend');
+        this.resend = new Resend(this.config.resendApiKey);
+      }
+      const { error } = await this.resend.emails.send({
+        from: this.config.resendFrom,
+        to: mailPayload.to,
+        subject: mailPayload.subject,
+        html: await this.renderTemplate(mailPayload.mailBodyOrTemplate),
+      });
+      if (error) throw new Error('Resend rejected verification email');
+      return;
+    }
     await this.mailQueue.add('send', mailPayload, this.queueConfig.options);
   }
 }

@@ -2,7 +2,7 @@ import { URL } from 'node:url';
 import { Request } from 'express';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService, ConfigType } from '@nestjs/config';
 import { jwtConfigFactory } from '@Config';
 import { AuthenticatedUser, JwtPayload, UserType } from '../types';
@@ -37,13 +37,6 @@ export class JwtStrategy extends PassportStrategy(Strategy, JWT_AUTH) {
 
       const requestedDomain = new URL(req.headers.referer).host;
       if (
-        process.env.ADMIN_WEB_URL &&
-        requestedDomain === new URL(process.env.ADMIN_WEB_URL).host
-      ) {
-        authCookie = JwtStrategy.getAuthCookie(UserType.Admin);
-      }
-
-      if (
         process.env.APP_WEB_URL &&
         requestedDomain === new URL(process.env.APP_WEB_URL).host
       ) {
@@ -61,6 +54,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, JWT_AUTH) {
   async validate(
     payload: JwtPayload & { readonly iat: number; readonly exp: number },
   ): Promise<AuthenticatedUser> {
+    if (payload.type !== UserType.User) throw new UnauthorizedException();
     return {
       id: payload.sub,
       type: payload.type,

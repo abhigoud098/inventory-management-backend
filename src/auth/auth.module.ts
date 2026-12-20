@@ -4,14 +4,12 @@ import { ConfigType } from '@nestjs/config';
 import { jwtConfigFactory } from '@Config';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
-import { GoogleStrategy, LocalStrategy } from './strategies';
-import { AdminModule } from '../admin';
+import { LocalStrategy } from './strategies';
 import { UsersModule } from '../users';
 import { OtpModule } from '../otp';
 
 @Module({
   imports: [
-    AdminModule,
     UsersModule,
     OtpModule,
     JwtModule.registerAsync({
@@ -23,7 +21,7 @@ import { OtpModule } from '../otp';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, LocalStrategy, GoogleStrategy],
+  providers: [AuthService, LocalStrategy],
   exports: [AuthService],
 })
 export class AuthModule {}

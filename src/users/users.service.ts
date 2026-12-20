@@ -1,14 +1,13 @@
+import { AppException } from '../common/app.exception';
+import { ErrorCode } from '../common/error-codes.enum';
 import { join } from 'node:path';
-import { Cache } from 'cache-manager';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
-import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import {
   StorageService,
   UserType,
   UtilsService,
   ValidatedUser,
-  getAccessGuardCacheKey,
 } from '@Common';
 import { userConfigFactory } from '@Config';
 import { PrismaService } from '../prisma';
@@ -31,7 +30,6 @@ export class UsersService {
   constructor(
     @Inject(userConfigFactory.KEY)
     private readonly config: ConfigType<typeof userConfigFactory>,
-    @Inject(CACHE_MANAGER) private cacheManager: Cache,
     private readonly prisma: PrismaService,
     private readonly utilsService: UtilsService,
     private readonly storageService: StorageService,
@@ -153,9 +151,7 @@ export class UsersService {
     const user = await this.getByEmail(email);
     if (!user) return null;
     if (user.status !== UserStatus.Active) {
-      throw new Error(
-        'Your account has been temporarily suspended/blocked by the system. Please contact customer support for assistance',
-      );
+      throw new AppException(ErrorCode.FORBIDDEN, 'Account suspended', 403);
     }
 
     const userMeta = await this.getMetaById(user.id);
@@ -184,14 +180,13 @@ export class UsersService {
     dialCode?: string;
     mobile?: string;
     country?: string;
-    googleId?: string;
     profileImage?: string;
   }): Promise<User> {
     if (await this.isEmailExist(data.email)) {
-      throw new Error('Email already exist');
+      throw new AppException(ErrorCode.CONFLICT, 'Email already exist', 409);
     }
     if (data.mobile && (await this.isMobileExist(data.mobile))) {
-      throw new Error('Mobile already exist');
+      throw new AppException(ErrorCode.CONFLICT, 'Mobile already exist', 409);
     }
 
     let passwordSalt = null;
@@ -215,55 +210,10 @@ export class UsersService {
           create: {
             passwordHash,
             passwordSalt,
-            googleId: data.googleId,
           },
         },
       },
     });
-  }
-
-  async getOrCreateByGoogle(data: {
-    googleId: string;
-    email: string;
-    firstname?: string;
-    lastname?: string;
-    profileImage?: string;
-  }): Promise<ValidatedUser> {
-    let user = await this.prisma.user.findFirst({
-      where: {
-        meta: {
-          googleId: data.googleId,
-        },
-      },
-    });
-    if (!user) {
-      const isEmailExist = await this.isEmailExist(data.email);
-      if (isEmailExist) {
-        user = await this.prisma.user.update({
-          data: {
-            meta: {
-              update: {
-                googleId: data.googleId,
-              },
-            },
-          },
-          where: { email: data.email.toLowerCase() },
-        });
-      } else {
-        user = await this.create({
-          firstname: data.firstname || '',
-          lastname: data.lastname || '',
-          email: data.email,
-          profileImage: data.profileImage,
-          googleId: data.googleId,
-        });
-      }
-    }
-
-    return {
-      id: user.id,
-      type: UserType.User,
-    };
   }
 
   async getProfile(userId: number): Promise<User> {
@@ -290,19 +240,23 @@ export class UsersService {
     const prismaClient = options?.tx ? options.tx : this.prisma;
 
     if (data.email && (await this.isEmailExist(data.email, data.userId))) {
-      throw new Error('Email already exist');
+      throw new AppException(ErrorCode.CONFLICT, 'Email already exist', 409);
     }
     if (data.username && !this.isValidUsername(data.username)) {
-      throw new Error('Invalid username');
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Invalid username',
+        422,
+      );
     }
     if (
       data.username &&
       (await this.isUsernameExist(data.username, data.userId))
     ) {
-      throw new Error('Username already exist');
+      throw new AppException(ErrorCode.CONFLICT, 'Username already exist', 409);
     }
     if (data.mobile && (await this.isMobileExist(data.mobile, data.userId))) {
-      throw new Error('Mobile already exist');
+      throw new AppException(ErrorCode.CONFLICT, 'Mobile already exist', 409);
     }
 
     return await prismaClient.user.update({
@@ -318,52 +272,6 @@ export class UsersService {
       where: {
         id: data.userId,
       },
-    });
-  }
-
-  async updateProfileDetailsByAdministrator(data: {
-    userId: number;
-    username?: string;
-    firstname?: string;
-    lastname?: string;
-    email?: string;
-    dialCode?: string;
-    mobile?: string;
-    country?: string;
-    password?: string;
-  }) {
-    await this.prisma.$transaction(async (tx) => {
-      const user = await this.updateProfileDetails(
-        {
-          userId: data.userId,
-          username: data.username,
-          firstname: data.firstname,
-          lastname: data.lastname,
-          email: data.email,
-          dialCode: data.dialCode,
-          mobile: data.mobile,
-          country: data.country,
-        },
-        { tx },
-      );
-
-      if (data.password) {
-        const { salt, hash } = this.hashPassword(data.password);
-        const passwordSalt = salt;
-        const passwordHash = hash;
-
-        await tx.userMeta.update({
-          data: {
-            passwordHash,
-            passwordSalt,
-          },
-          where: {
-            userId: data.userId,
-          },
-        });
-      }
-
-      return user;
     });
   }
 
@@ -413,7 +321,11 @@ export class UsersService {
     );
 
     if (hashedPassword !== userMeta.passwordHash)
-      throw new Error('Password does not match');
+      throw new AppException(
+        ErrorCode.INVALID_CREDENTIALS,
+        'Password does not match',
+        401,
+      );
 
     const { salt, hash } = this.hashPassword(newPassword);
     const passwordSalt = salt;
@@ -436,7 +348,8 @@ export class UsersService {
 
     if (email) user = await this.getByEmail(email);
     if (!user && mobile) user = await this.getByMobile(mobile);
-    if (!user) throw new Error('User does not exist');
+    if (!user)
+      throw new AppException(ErrorCode.NOT_FOUND, 'User does not exist', 404);
 
     const response: { email?: SendCodeResponse; mobile?: SendCodeResponse } =
       {};
@@ -476,7 +389,8 @@ export class UsersService {
     if (!user && mobile) {
       user = await this.getByMobile(mobile);
     }
-    if (!user) throw new Error('User not found');
+    if (!user)
+      throw new AppException(ErrorCode.NOT_FOUND, 'User not found', 404);
 
     // Validate code
     let response: VerifyCodeResponse | null | undefined;
@@ -489,9 +403,18 @@ export class UsersService {
       );
     if (email)
       response = await this.otpService.verify(code, email, OtpTransport.Email);
-    if (!response) throw new Error('Invalid email or mobile');
+    if (!response)
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Invalid email or mobile',
+        422,
+      );
     if (response.status === false)
-      throw new Error('Incorrect verification code');
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Incorrect verification code',
+        422,
+      );
 
     // Reset password
     const { salt: passwordSalt, hash: passwordHash } =
@@ -505,102 +428,5 @@ export class UsersService {
       where: { userId: user.id },
     });
     return user;
-  }
-
-  async setStatus(userId: number, status: UserStatus): Promise<User> {
-    await this.cacheManager.del(
-      getAccessGuardCacheKey({ id: userId, type: UserType.User }),
-    );
-    return await this.prisma.user.update({
-      data: { status },
-      where: {
-        id: userId,
-      },
-    });
-  }
-
-  async getAll(options?: {
-    search?: string;
-    skip?: number;
-    take?: number;
-  }): Promise<{
-    count: number;
-    skip: number;
-    take: number;
-    data: User[];
-  }> {
-    const search = options?.search?.trim();
-    const pagination = { skip: options?.skip || 0, take: options?.take || 10 };
-    const where: Prisma.UserWhereInput = {};
-    if (search) {
-      const buildSearchFilter = (search: string): Prisma.UserWhereInput[] => [
-        {
-          firstname: {
-            contains: search,
-            mode: 'insensitive',
-          },
-        },
-        {
-          lastname: {
-            contains: search,
-            mode: 'insensitive',
-          },
-        },
-        {
-          username: {
-            contains: search,
-            mode: 'insensitive',
-          },
-        },
-        {
-          email: {
-            contains: search,
-            mode: 'insensitive',
-          },
-        },
-        {
-          mobile: {
-            contains: search,
-            mode: 'insensitive',
-          },
-        },
-      ];
-      const parts = search.split(' ');
-      if (parts.length !== 0) {
-        where.AND = [];
-        for (const part of parts) {
-          if (part.trim()) {
-            where.AND.push({
-              OR: buildSearchFilter(part.trim()),
-            });
-          }
-        }
-      }
-    }
-
-    const totalUsers = await this.prisma.user.count({
-      where,
-    });
-    const users = await this.prisma.user.findMany({
-      where,
-      orderBy: { id: Prisma.SortOrder.asc },
-      skip: pagination.skip,
-      take: pagination.take,
-    });
-    const response = await this.utilsService.batchable(users, async (user) => {
-      return {
-        ...user,
-        profileImage: user.profileImage
-          ? this.getProfileImageUrl(user.profileImage)
-          : null,
-      };
-    });
-
-    return {
-      count: totalUsers,
-      skip: pagination.skip,
-      take: pagination.take,
-      data: response,
-    };
   }
 }

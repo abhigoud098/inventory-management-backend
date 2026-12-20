@@ -1,11 +1,8 @@
+import { IsValidEmail } from '../../common/validators/email.validator';
+import { IsValidPhone } from '../../common/validators/phone.validator';
+import { IsValidPassword } from '../../common/validators/password.validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEmail,
-  IsOptional,
-  IsPhoneNumber,
-  IsString,
-  IsStrongPassword,
-} from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
 
 export class ResetPasswordRequestDto {
   @ApiProperty()
@@ -13,19 +10,16 @@ export class ResetPasswordRequestDto {
   code: string;
 
   @ApiProperty()
-  @IsStrongPassword()
+  @IsValidPassword()
   newPassword: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsPhoneNumber(undefined, {
-    message:
-      'The mobile number you entered is invalid, please provide a valid mobile number',
-  })
+  @IsValidPhone()
   mobile?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsEmail()
+  @IsValidEmail()
   email?: string;
 }

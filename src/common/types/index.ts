@@ -1,6 +1,9 @@
 import { Request } from 'express';
 import {
+  MinLength,
+  ValidateIf,
   IsBoolean,
+  IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
@@ -22,6 +25,14 @@ export enum Environment {
 }
 
 export class EnvironmentVariables {
+  @ValidateIf((_, value) => !!value)
+  @MinLength(32)
+  SHOP_JWT_SECRET?: string;
+
+  @ValidateIf((_, value) => !!value)
+  @MinLength(32)
+  JWT_REFRESH_SECRET?: string;
+
   @IsEnum(NodeType)
   NODE_TYPE: NodeType;
 
@@ -43,6 +54,14 @@ export class EnvironmentVariables {
 
   @IsString()
   DATABASE_URL: string;
+
+  @IsOptional()
+  @IsString()
+  RESEND_API_KEY?: string;
+
+  @ValidateIf((_, value) => !!value)
+  @IsEmail()
+  RESEND_FROM_EMAIL?: string;
 
   @IsString()
   REDIS_URI: string;
@@ -98,7 +117,6 @@ export interface File {
 
 export enum UserType {
   User = 'user',
-  Admin = 'admin',
 }
 
 export interface JwtPayload {

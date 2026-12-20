@@ -1,11 +1,7 @@
+import { IsValidEmail } from '../../common/validators/email.validator';
+import { IsValidPhone } from '../../common/validators/phone.validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEmail,
-  IsNotEmpty,
-  IsOptional,
-  IsPhoneNumber,
-  IsString,
-} from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class UpdateProfileDetailsRequestDto {
   @ApiPropertyOptional()
@@ -28,7 +24,7 @@ export class UpdateProfileDetailsRequestDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsEmail()
+  @IsValidEmail()
   email?: string;
 
   @ApiPropertyOptional()
@@ -39,10 +35,7 @@ export class UpdateProfileDetailsRequestDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsPhoneNumber(undefined, {
-    message:
-      'The mobile number you entered is invalid, please provide a valid mobile number',
-  })
+  @IsValidPhone()
   mobile?: string;
 
   @ApiPropertyOptional()

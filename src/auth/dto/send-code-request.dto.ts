@@ -1,12 +1,7 @@
+import { IsValidEmail } from '../../common/validators/email.validator';
+import { IsValidPhone } from '../../common/validators/phone.validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEmail,
-  IsEnum,
-  IsNotEmpty,
-  IsOptional,
-  IsPhoneNumber,
-  IsString,
-} from 'class-validator';
+import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export enum SendCodeRequestType {
   Register = 'register',
@@ -15,15 +10,12 @@ export enum SendCodeRequestType {
 export class SendCodeRequestDto {
   @ApiPropertyOptional()
   @IsOptional()
-  @IsPhoneNumber(undefined, {
-    message:
-      'The mobile number you entered is invalid, please provide a valid mobile number',
-  })
+  @IsValidPhone()
   mobile?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsEmail()
+  @IsValidEmail()
   email?: string;
 
   @ApiPropertyOptional()

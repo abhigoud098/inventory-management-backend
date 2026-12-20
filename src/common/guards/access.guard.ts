@@ -1,25 +1,16 @@
 import {
   CanActivate,
   ExecutionContext,
-  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import { Cache } from 'cache-manager';
 import { AuthenticatedUser, UserType } from '../types';
 import { PrismaService } from '../../prisma';
-import { AdminStatus, UserStatus } from '../../generated/prisma/client';
-
-export const getAccessGuardCacheKey = (user: { id: number; type: string }) =>
-  `${user.type}-${user.id}-access`.toLowerCase();
+import { UserStatus } from '../../generated/prisma/client';
 
 @Injectable()
 export class AccessGuard implements CanActivate {
-  constructor(
-    @Inject(CACHE_MANAGER) private cacheManager: Cache,
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -29,29 +20,13 @@ export class AccessGuard implements CanActivate {
   }
 
   async validate(user: AuthenticatedUser) {
-    const cacheKey = getAccessGuardCacheKey(user);
-    const cacheTtl = 300000;
-
-    if (await this.cacheManager.get(cacheKey)) return true;
-    if (user.type === UserType.User) {
-      const userInfo = await this.prisma.user.findUnique({
-        where: { id: user.id },
-      });
-      if (userInfo?.status !== UserStatus.Active) {
-        await this.cacheManager.set(cacheKey, false, cacheTtl);
-        throw new UnauthorizedException();
-      }
-    } else if (user.type === UserType.Admin) {
-      const userInfo = await this.prisma.admin.findUnique({
-        where: { id: user.id },
-      });
-      if (userInfo?.status !== AdminStatus.Active) {
-        await this.cacheManager.set(cacheKey, false, cacheTtl);
-        throw new UnauthorizedException();
-      }
-    }
-
-    await this.cacheManager.set(cacheKey, true, cacheTtl);
+    if (user.type !== UserType.User) throw new UnauthorizedException();
+    const userInfo = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { status: true },
+    });
+    if (userInfo?.status !== UserStatus.Active)
+      throw new UnauthorizedException();
     return true;
   }
 }

@@ -1,14 +1,11 @@
+import { ShopModule } from './shop/shop.module';
 import { Module } from '@nestjs/common';
-import { ConfigType } from '@nestjs/config';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { MulterModule } from '@nestjs/platform-express';
 import { ScheduleModule } from '@nestjs/schedule';
 import { APP_INTERCEPTOR } from '@nestjs/core';
-import { CacheModule } from '@nestjs/cache-manager';
 import { CommonModule, StorageService, UtilsService } from '@Common';
-import { appConfigFactory } from '@Config';
 import { AppController } from './app.controller';
-import { AppCacheInterceptor } from './app-cache.interceptor';
 import { MetricsInterceptor, MetricsModule, MetricsService } from './metrics';
 import { PrismaModule } from './prisma';
 import { AuthModule } from './auth';
@@ -22,13 +19,6 @@ import { RedisModule } from './redis';
       }),
       inject: [StorageService],
     }),
-    CacheModule.registerAsync({
-      isGlobal: true,
-      useFactory: (appConfig: ConfigType<typeof appConfigFactory>) => ({
-        ttl: appConfig.cacheTtl,
-      }),
-      inject: [appConfigFactory.KEY],
-    }),
     EventEmitterModule.forRoot(),
     ScheduleModule.forRoot(),
     CommonModule,
@@ -36,6 +26,7 @@ import { RedisModule } from './redis';
     PrismaModule,
     RedisModule,
     AuthModule,
+    ShopModule,
   ],
   controllers: [AppController],
   providers: [
@@ -50,10 +41,6 @@ import { RedisModule } from './redis';
         }
       },
       inject: [UtilsService, MetricsService],
-    },
-    {
-      provide: APP_INTERCEPTOR,
-      useClass: AppCacheInterceptor,
     },
   ],
 })

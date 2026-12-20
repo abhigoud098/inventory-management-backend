@@ -1,12 +1,8 @@
+import { IsValidEmail } from '../../common/validators/email.validator';
+import { IsValidPhone } from '../../common/validators/phone.validator';
+import { IsValidPassword } from '../../common/validators/password.validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEmail,
-  IsNotEmpty,
-  IsOptional,
-  IsPhoneNumber,
-  IsString,
-  IsStrongPassword,
-} from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class RegisterUserRequestDto {
   @ApiProperty()
@@ -20,11 +16,11 @@ export class RegisterUserRequestDto {
   lastname: string;
 
   @ApiProperty()
-  @IsEmail()
+  @IsValidEmail()
   email: string;
 
   @ApiProperty()
-  @IsStrongPassword()
+  @IsValidPassword()
   password: string;
 
   @ApiPropertyOptional()
@@ -35,10 +31,7 @@ export class RegisterUserRequestDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsPhoneNumber(undefined, {
-    message:
-      'The mobile number you entered is invalid, please provide a valid mobile number',
-  })
+  @IsValidPhone()
   mobile?: string;
 
   @ApiProperty()
@@ -46,9 +39,14 @@ export class RegisterUserRequestDto {
   @IsNotEmpty()
   country: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional({
+    description:
+      'Omit to request an email OTP. Submit the same form with the code to finish registration.',
+  })
+  @IsOptional()
   @IsString()
-  emailVerificationCode: string;
+  @IsNotEmpty()
+  emailVerificationCode?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

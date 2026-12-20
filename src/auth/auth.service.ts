@@ -1,9 +1,12 @@
+import { AppException } from '../common/app.exception';
+import { ErrorCode } from '../common/error-codes.enum';
 import { Injectable } from '@nestjs/common';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { JwtPayload, UserType } from '@Common';
-import { SendCodeRequestType } from './dto';
+import { RegisterUserRequestDto, SendCodeRequestType } from './dto';
 import { UsersService } from '../users';
 import {
+  CodeInput,
   OtpContext,
   OtpService,
   SendCodeResponse,
@@ -50,13 +53,17 @@ export class AuthService {
         transport === OtpTransport.Email &&
         (await this.usersService.isEmailExist(target))
       ) {
-        throw new Error('Email already in use');
+        throw new AppException(ErrorCode.CONFLICT, 'Email already in use', 409);
       }
       if (
         transport === OtpTransport.Mobile &&
         (await this.usersService.isMobileExist(target))
       ) {
-        throw new Error('Mobile already in use');
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Mobile already in use',
+          409,
+        );
       }
 
       return await this.otpService.send({
@@ -88,32 +95,45 @@ export class AuthService {
     };
   }
 
-  async registerUser(data: {
-    firstname: string;
-    lastname: string;
-    email: string;
-    password: string;
-    dialCode?: string;
-    mobile?: string;
-    country: string;
-    emailVerificationCode: string;
-    mobileVerificationCode?: string;
-  }): Promise<InvalidVerifyCodeResponse | ValidAuthResponse> {
-    const [verifyEmailOtpResponse, verifyMobileOtpResponse] = await Promise.all(
-      [
-        this.otpService.verify(
-          data.emailVerificationCode,
-          data.email,
-          OtpTransport.Email,
-        ),
-        data.mobile &&
-          this.otpService.verify(
-            data.mobileVerificationCode || '',
+  async registerUser(data: RegisterUserRequestDto): Promise<
+    | InvalidVerifyCodeResponse
+    | ValidAuthResponse
+    | {
+        verificationRequired: true;
+        email: SendCodeResponse;
+        mobile?: SendCodeResponse;
+      }
+  > {
+    if (!data.emailVerificationCode) {
+      const email = await this.sendCode(
+        data.email,
+        OtpTransport.Email,
+        SendCodeRequestType.Register,
+      );
+      const mobile = data.mobile
+        ? await this.sendCode(
             data.mobile,
             OtpTransport.Mobile,
-          ),
-      ],
-    );
+            SendCodeRequestType.Register,
+          )
+        : undefined;
+      return { verificationRequired: true, email, mobile };
+    }
+    const codes: CodeInput[] = [
+      {
+        code: data.emailVerificationCode,
+        target: data.email,
+        transport: OtpTransport.Email,
+      },
+    ];
+    if (data.mobile)
+      codes.push({
+        code: data.mobileVerificationCode || '',
+        target: data.mobile,
+        transport: OtpTransport.Mobile,
+      });
+    const [verifyEmailOtpResponse, verifyMobileOtpResponse] =
+      await this.otpService.verifyAll(codes);
     if (
       !verifyEmailOtpResponse.status ||
       (verifyMobileOtpResponse && !verifyMobileOtpResponse.status)

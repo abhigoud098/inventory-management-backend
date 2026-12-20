@@ -2,8 +2,9 @@ services:
   nestjs-app:
     init: true
     stop_grace_period: 10s
-    command: ["./node_modules/.bin/nest", "start", "--watch", "--path", "tsconfig.docker.json"]
+    command: ["sh", "-c", "./node_modules/.bin/prisma generate && exec ./node_modules/.bin/nest start --watch --path tsconfig.docker.json"]
     volumes:
+      - ./prisma/schema.prisma:/nestjs-app/prisma/schema.prisma:ro
       - ./tsconfig.docker.json:/nestjs-app/tsconfig.docker.json:ro
       - ./src:/nestjs-app/src:ro
       - /nestjs-app/src/generated

@@ -40,7 +40,6 @@ export class MetricsService
   private storageEphemeralUsedBytes: client.Gauge;
 
   // TODO: Add metrics for http req & res size
-  // TODO: Add metrics for http cache hit count
 
   constructor(
     private readonly configService: ConfigService<EnvironmentVariables, true>,

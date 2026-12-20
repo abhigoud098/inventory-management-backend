@@ -1,5 +1,12 @@
+import { randomInt } from 'node:crypto';
 import dayjs from 'dayjs';
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  HttpException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { otpConfigFactory } from '@Config';
 import { UtilsService } from '@Common';
@@ -17,6 +24,17 @@ export type SendCodeResponse = {
   timeout: number;
   attempt: number;
   maxAttempt: number;
+};
+
+export type CodeInput = {
+  code: string;
+  target: string;
+  transport: OtpTransport;
+};
+type VerifyOptions = {
+  maxRetries?: number;
+  timeout?: number;
+  blockTimeout?: number;
 };
 
 export type VerifyCodeResponse = {
@@ -64,26 +82,21 @@ export class OtpService {
     private readonly smsService: SmsService,
   ) {}
 
-  private blockError(target: string, blockTimeout: number): Error {
+  private blockError(blockTimeout: number): Error {
     const duration = this.utilsService.msToHuman(blockTimeout, {
       maxUnit: 'hour',
     });
-    return new Error(
-      `${target} temporary blocked for ${duration}, due to max wrong attempts or failed retries`,
+    return new HttpException(
+      'Verification temporarily blocked for ' + duration,
+      429,
     );
   }
 
   private generateCode(length: number): string {
-    if (!this.utilsService.isProductionApp()) {
-      return this.config.default;
-    }
-
-    const chars = '0123456789';
-    let code = '';
-    for (let i = 0; i < length; i++) {
-      code += chars[Math.floor(Math.random() * 10)];
-    }
-    return code;
+    if (!this.utilsService.isProduction()) return this.config.default;
+    return randomInt(1, 10 ** length)
+      .toString()
+      .padStart(length, '0');
   }
 
   private isBlockTimeout(lastSentAt: Date, blockTimeout: number): boolean {
@@ -125,21 +138,24 @@ export class OtpService {
   }
 
   private sendSMS(target: string, params: OtpSmsParams): void {
-    if (!this.utilsService.isProductionApp()) return;
-
     this.smsService.send(target, params.text).catch((err) => err);
   }
 
-  private sendEmail(target: string, params: OtpMailParams): void {
-    if (!this.utilsService.isProductionApp()) return;
-
-    this.mailService
-      .send({
-        to: target,
-        subject: params.subject,
-        mailBodyOrTemplate: params.template,
-      })
-      .catch((err) => err);
+  private async sendEmail(
+    target: string,
+    params: OtpMailParams,
+  ): Promise<void> {
+    if (
+      !this.mailService.hasResend &&
+      params.template.name === 'register-verification-code'
+    ) {
+      throw new ServiceUnavailableException('Email delivery is not configured');
+    }
+    await this.mailService.send({
+      to: target,
+      subject: params.subject,
+      mailBodyOrTemplate: params.template,
+    });
   }
 
   private getContextMailParams(args: {
@@ -195,13 +211,13 @@ export class OtpService {
     }
   }
 
-  private sendCodeOnTarget(
+  private async sendCodeOnTarget(
     args: {
       target: string;
       code: string;
       timeout: number;
     } & OtpTransportPayload,
-  ): void {
+  ): Promise<void> {
     if (args.transport === OtpTransport.Mobile) {
       return this.sendSMS(
         args.target,
@@ -255,15 +271,6 @@ export class OtpService {
           transport: args.transport,
         },
       });
-      this.sendCodeOnTarget({
-        context: args.context,
-        target: args.target,
-        code,
-        timeout: config.timeout,
-        ...(args.transport === OtpTransport.Email
-          ? { transport: args.transport, transportParams: args.transportParams }
-          : { transport: args.transport }),
-      });
     } else {
       const isBlockTimeout = this.isBlockTimeout(
         otp.lastSentAt,
@@ -271,17 +278,16 @@ export class OtpService {
       );
 
       if (otp.blocked && !isBlockTimeout) {
-        throw this.blockError(args.target, config.blockTimeout);
+        throw this.blockError(config.blockTimeout);
       }
 
       if (
         !this.isTimeout(otp.lastSentAt, config.timeout) &&
         !otp.lastCodeVerified
       ) {
-        throw new Error(
-          `Resend verification code on ${
-            args.target
-          } not allowed with in ${this.utilsService.msToHuman(config.timeout)}`,
+        throw new HttpException(
+          'Wait until the current verification code expires',
+          429,
         );
       }
 
@@ -291,7 +297,7 @@ export class OtpService {
 
       if (config.maxAttempt - otp.attempt === 0) {
         await this.update(args.target, args.transport, { blocked: true });
-        throw this.blockError(args.target, config.blockTimeout);
+        throw this.blockError(config.blockTimeout);
       }
 
       const code = this.generateCode(config.length);
@@ -303,15 +309,27 @@ export class OtpService {
         blocked: false,
         lastCodeVerified: false,
       });
-      this.sendCodeOnTarget({
-        context: args.context,
-        target: args.target,
-        code,
-        timeout: config.timeout,
-        ...(args.transport === OtpTransport.Email
-          ? { transport: args.transport, transportParams: args.transportParams }
-          : { transport: args.transport }),
+    }
+
+    try {
+      if (this.utilsService.isProduction())
+        await this.sendCodeOnTarget({
+          ...args,
+          code: otp.code,
+          timeout: config.timeout,
+        });
+    } catch {
+      await this.prisma.otp.deleteMany({
+        where: {
+          transport: otp.transport,
+          target: otp.target,
+          lastSentAt: otp.lastSentAt,
+          code: otp.code,
+        },
       });
+      throw new ServiceUnavailableException(
+        'Verification code delivery failed',
+      );
     }
 
     return {
@@ -326,12 +344,52 @@ export class OtpService {
     code: string,
     target: string,
     transport: OtpTransport,
-    overrides?: {
-      maxRetries?: number;
-      timeout?: number;
-      blockTimeout?: number;
-    },
+    overrides?: VerifyOptions,
   ): Promise<VerifyCodeResponse> {
+    const [result] = await this.verifyAll(
+      [{ code, target, transport }],
+      overrides,
+    );
+    return result;
+  }
+
+  async verifyAll(
+    inputs: CodeInput[],
+    overrides?: VerifyOptions,
+  ): Promise<VerifyCodeResponse[]> {
+    const checks = await Promise.all(
+      inputs.map((input) => this.checkCode(input, overrides)),
+    );
+    const results = checks.map((check) => check.result);
+    if (results.some((result) => !result.status)) return results;
+
+    // Consume both codes together so a typo in one does not invalidate the other.
+    await this.prisma.$transaction(async (tx) => {
+      for (const { otp } of checks) {
+        const consumed = await tx.otp.updateMany({
+          where: {
+            target: otp.target,
+            transport: otp.transport,
+            code: otp.code,
+            lastSentAt: otp.lastSentAt,
+            blocked: false,
+            lastCodeVerified: false,
+          },
+          data: { lastCodeVerified: true },
+        });
+        if (!consumed.count)
+          throw new UnprocessableEntityException(
+            'Invalid or expired verification code',
+          );
+      }
+    });
+    return results;
+  }
+
+  private async checkCode(
+    { code, target, transport }: CodeInput,
+    overrides?: VerifyOptions,
+  ) {
     const config = {
       ...this.config,
       maxRetries: overrides?.maxRetries || this.config.maxRetries,
@@ -341,17 +399,17 @@ export class OtpService {
 
     let otp = await this.find(target, transport);
 
-    if (!otp) {
-      throw new Error(`No verification code sent on ${target}`);
+    if (
+      !otp ||
+      otp.lastCodeVerified ||
+      (this.utilsService.isProduction() && otp.code === this.config.default) ||
+      this.isTimeout(otp.lastSentAt, config.timeout)
+    ) {
+      throw new UnprocessableEntityException(
+        'Invalid or expired verification code',
+      );
     }
-
-    if (otp.blocked) {
-      throw this.blockError(target, config.blockTimeout);
-    }
-
-    if (this.isTimeout(otp.lastSentAt, config.timeout)) {
-      throw new Error(`Verification code for ${target} expired, Try resend`);
-    }
+    if (otp.blocked) throw this.blockError(config.blockTimeout);
 
     const isMatched = code === otp.code;
 
@@ -362,16 +420,14 @@ export class OtpService {
         retries: otp.retries,
         blocked: config.maxRetries - otp.retries === 0,
       });
-    } else {
-      otp = await this.update(target, transport, {
-        lastCodeVerified: true,
-      });
     }
-
     return {
-      status: isMatched,
-      retries: otp.retries,
-      maxRetries: config.maxRetries,
+      otp,
+      result: {
+        status: isMatched,
+        retries: otp.retries,
+        maxRetries: config.maxRetries,
+      },
     };
   }
 }

@@ -3,34 +3,24 @@ import {
   Body,
   Controller,
   Get,
-  Param,
-  ParseEnumPipe,
-  ParseIntPipe,
   Patch,
   Post,
-  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   AuthenticatedRequest,
   BaseController,
   JwtAuthGuard,
-  RolesGuard,
-  UserType,
-  Roles,
   AccessGuard,
 } from '@Common';
 import { UsersService } from './users.service';
 import {
   ChangePasswordRequestDto,
-  GetUsersRequestDto,
   UpdateProfileDetailsRequestDto,
   UpdateProfileImageRequestDto,
-  UpdateUserProfileRequestDto,
 } from './dto';
-import { UserStatus } from '../generated/prisma/client';
 
 @ApiTags('User')
 @ApiBearerAuth()
@@ -39,17 +29,6 @@ import { UserStatus } from '../generated/prisma/client';
 export class UsersController extends BaseController {
   constructor(private readonly usersService: UsersService) {
     super();
-  }
-
-  @Roles(UserType.Admin)
-  @UseGuards(RolesGuard)
-  @Get()
-  async getUsers(@Query() query: GetUsersRequestDto) {
-    return await this.usersService.getAll({
-      search: query.search,
-      skip: query.skip,
-      take: query.take,
-    });
   }
 
   @Get('me')
@@ -77,34 +56,7 @@ export class UsersController extends BaseController {
       mobile: data.mobile,
       country: data.country,
     });
-    return { status: 'success' };
-  }
-
-  @Roles(UserType.Admin)
-  @UseGuards(RolesGuard)
-  @Get(':userId')
-  async getUserProfile(@Param('userId', ParseIntPipe) userId: number) {
-    return await this.usersService.getProfile(userId);
-  }
-
-  @Roles(UserType.Admin)
-  @UseGuards(RolesGuard)
-  @Patch(':userId')
-  async updateUserProfileDetails(
-    @Param('userId', ParseIntPipe) userId: number,
-    @Body() data: UpdateUserProfileRequestDto,
-  ) {
-    return await this.usersService.updateProfileDetailsByAdministrator({
-      userId,
-      username: data.username,
-      firstname: data.firstname,
-      lastname: data.lastname,
-      email: data.email,
-      dialCode: data.dialCode,
-      mobile: data.mobile,
-      country: data.country,
-      password: data.password,
-    });
+    return;
   }
 
   @Post('me/profile-image')
@@ -127,18 +79,6 @@ export class UsersController extends BaseController {
       data.oldPassword,
       data.newPassword,
     );
-    return { status: 'success' };
-  }
-
-  @ApiParam({ name: 'status', enum: UserStatus })
-  @Roles(UserType.Admin)
-  @UseGuards(RolesGuard)
-  @Post(':userId/:status')
-  async setUserStatus(
-    @Param('userId', ParseIntPipe) userId: number,
-    @Param('status', new ParseEnumPipe(UserStatus)) status: UserStatus,
-  ) {
-    await this.usersService.setStatus(userId, status);
-    return { status: 'success' };
+    return;
   }
 }
